@@ -1,7 +1,7 @@
 'use client';
 
 import type { WeekEvent, EventType, EventPriority } from '@/types';
-import { HiOutlineBriefcase, HiOutlineBell, HiOutlineUser, HiOutlineHeart, HiOutlineSparkles, HiOutlinePencil, HiOutlineTrash, HiCheck, HiOutlineClock } from 'react-icons/hi2';
+import { HiOutlineBriefcase, HiOutlineBell, HiOutlineUser, HiOutlineHeart, HiOutlineSparkles, HiOutlinePencil, HiOutlineTrash, HiCheck, HiOutlineClock, HiOutlineChatBubbleLeftRight } from 'react-icons/hi2';
 
 const TYPE_CONFIG: Record<EventType, {
     label: string;
@@ -64,6 +64,11 @@ export default function EventCard({ event, onToggleComplete, onDelete, onEdit }:
                             <span className={`w-1.5 h-1.5 rounded-full ${PRIORITY_DOT[event.priority]}`} />
                             <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">{PRIORITY_LABEL[event.priority]}</span>
                         </span>
+                        {event.reminder_whatsapp_at && !event.reminder_whatsapp_sent && (
+                            <span title="WhatsApp reminder set" className="flex items-center text-green-500">
+                                <HiOutlineChatBubbleLeftRight className="w-3.5 h-3.5" />
+                            </span>
+                        )}
                     </div>
 
                     {/* Action buttons — always painted, scale up on hover */}

@@ -41,11 +41,8 @@ export default function Header({
 
     return (
         <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl">
-            {/* Gradient accent bar */}
             <div className="h-0.5 w-full bg-linear-to-r from-rose-500 via-pink-500 to-orange-500" />
-
             <div className="max-w-screen-2xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
-                {/* Brand */}
                 <div className="flex items-center gap-3 shrink-0">
                     <div className="flex items-center justify-center w-9 h-9 rounded-full bg-linear-to-br from-rose-600 to-pink-600 shadow-lg shadow-rose-500/25">
                         <HiOutlineCalendarDays className="w-5 h-5 text-white" />
@@ -60,8 +57,6 @@ export default function Header({
                         </span>
                     </div>
                 </div>
-
-                {/* Week navigation */}
                 <div className="flex items-center gap-2">
                     <button
                         onClick={onPrev}
@@ -95,8 +90,6 @@ export default function Header({
                         Today
                     </button>
                 </div>
-
-                {/* Theme toggle */}
                 <button
                     onClick={toggleTheme}
                     aria-label="Toggle theme"
