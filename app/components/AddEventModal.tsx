@@ -2,15 +2,24 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { WeekEvent, EventType, EventPriority, NewEventPayload } from '@/types';
+import { HiOutlineBriefcase, HiOutlineBell, HiOutlineUser, HiOutlineHeart, HiOutlineSparkles, HiOutlinePencil, HiXMark, HiOutlineExclamationTriangle, HiOutlineArrowPath } from 'react-icons/hi2';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-const EVENT_TYPES: { value: EventType; label: string; icon: string }[] = [
-    { value: 'work', label: 'Work', icon: '💼' },
-    { value: 'reminder', label: 'Reminder', icon: '🔔' },
-    { value: 'personal', label: 'Personal', icon: '🌱' },
-    { value: 'health', label: 'Health', icon: '🏃' },
-    { value: 'other', label: 'Other', icon: '✨' },
+const EVENT_TYPE_ICONS: Record<EventType, React.ReactNode> = {
+    work: <HiOutlineBriefcase className="w-6 h-6" />,
+    reminder: <HiOutlineBell className="w-6 h-6" />,
+    personal: <HiOutlineUser className="w-6 h-6" />,
+    health: <HiOutlineHeart className="w-6 h-6" />,
+    other: <HiOutlineSparkles className="w-6 h-6" />,
+};
+
+const EVENT_TYPES: { value: EventType; label: string }[] = [
+    { value: 'work', label: 'Work' },
+    { value: 'reminder', label: 'Reminder' },
+    { value: 'personal', label: 'Personal' },
+    { value: 'health', label: 'Health' },
+    { value: 'other', label: 'Other' },
 ];
 
 const PRIORITIES: { value: EventPriority; label: string; color: string }[] = [
@@ -22,7 +31,7 @@ const PRIORITIES: { value: EventPriority; label: string; color: string }[] = [
 interface AddEventModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (payload: NewEventPayload) => Promise<void>;
+    onSave: (payload: NewEventPayload | NewEventPayload[]) => Promise<void>;
     defaultDayIndex?: number;
     weekStartDate: string;
     editEvent?: WeekEvent | null;
@@ -47,6 +56,10 @@ export default function AddEventModal({
     editEvent,
 }: AddEventModalProps) {
     const [form, setForm] = useState({ ...DEFAULT_FORM, day_of_week: defaultDayIndex });
+    const [isRecurring, setIsRecurring] = useState(false);
+    const [recurrenceType, setRecurrenceType] = useState<'year' | 'date'>('year');
+    const [recurrenceEndDate, setRecurrenceEndDate] = useState(''); // YYYY-MM-DD
+
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const titleRef = useRef<HTMLInputElement>(null);
@@ -63,8 +76,14 @@ export default function AddEventModal({
                     end_time: editEvent.end_time ?? '',
                     day_of_week: editEvent.day_of_week,
                 });
+                setIsRecurring(false);
+                setRecurrenceType('year');
+                setRecurrenceEndDate('');
             } else {
                 setForm({ ...DEFAULT_FORM, day_of_week: defaultDayIndex });
+                setIsRecurring(false);
+                setRecurrenceType('year');
+                setRecurrenceEndDate('');
             }
             setError('');
             setTimeout(() => titleRef.current?.focus(), 50);
@@ -87,19 +106,80 @@ export default function AddEventModal({
             setError('Title is required.');
             return;
         }
+
+        if (isRecurring && recurrenceType === 'date' && !recurrenceEndDate) {
+            setError('Please select an end date for recurrence.');
+            return;
+        }
+
         setLoading(true);
         setError('');
+
+        const basePayload: NewEventPayload = {
+            title: form.title.trim(),
+            description: form.description.trim() || undefined,
+            type: form.type,
+            priority: form.priority,
+            start_time: form.start_time || undefined,
+            end_time: form.end_time || undefined,
+            day_of_week: form.day_of_week,
+            week_start_date: weekStartDate,
+        };
+
         try {
-            await onSave({
-                title: form.title.trim(),
-                description: form.description.trim() || undefined,
-                type: form.type,
-                priority: form.priority,
-                start_time: form.start_time || undefined,
-                end_time: form.end_time || undefined,
-                day_of_week: form.day_of_week,
-                week_start_date: weekStartDate,
-            });
+            if (editEvent || !isRecurring) {
+                // Update single event or create single new event
+                await onSave(basePayload);
+            } else {
+                // Determine end limit
+                const payloads: NewEventPayload[] = [];
+                // Parse weekStartDate (YYYY-MM-DD)
+                // We'll treat it as local date at midnight to avoid timezone shifts
+                const [y, m, d] = weekStartDate.split('-').map(Number);
+                const currentWeekDate = new Date(y, m - 1, d); // Month is 0-indexed
+
+                let limitDate: Date;
+                if (recurrenceType === 'year') {
+                    // 1 year from now (~52 weeks)
+                    limitDate = new Date(currentWeekDate);
+                    limitDate.setFullYear(limitDate.getFullYear() + 1);
+                } else {
+                    // User specified date
+                    const [ey, em, ed] = recurrenceEndDate.split('-').map(Number);
+                    limitDate = new Date(ey, em - 1, ed);
+                    // Set to end of that day
+                    limitDate.setHours(23, 59, 59, 999);
+                }
+
+                // Loop
+                // Max safeguard: 100 events to prevent browser hang
+                let safetyCounter = 0;
+                while (safetyCounter < 100) {
+                    // For current iteration
+                    // Check if currentWeekDate > limitDate
+                    if (currentWeekDate > limitDate) break;
+
+                    // Format YYYY-MM-DD
+                    const iso = [
+                        currentWeekDate.getFullYear(),
+                        String(currentWeekDate.getMonth() + 1).padStart(2, '0'),
+                        String(currentWeekDate.getDate()).padStart(2, '0')
+                    ].join('-');
+
+                    payloads.push({
+                        ...basePayload,
+                        week_start_date: iso,
+                    });
+
+                    // Advance 7 days
+                    currentWeekDate.setDate(currentWeekDate.getDate() + 7);
+                    safetyCounter++;
+                }
+
+                if (payloads.length > 0) {
+                    await onSave(payloads);
+                }
+            }
             onClose();
         } catch (err: unknown) {
             const msg =
@@ -131,10 +211,12 @@ export default function AddEventModal({
                 {/* Header */}
                 <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-linear-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-md shadow-indigo-500/20">
-                            <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.2}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d={editEvent ? "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" : "M12 4v16m8-8H4"} />
-                            </svg>
+                        <div className="w-8 h-8 rounded-xl bg-linear-to-br from-rose-500 to-pink-600 flex items-center justify-center shadow-md shadow-rose-500/20">
+                            {editEvent ? (
+                                <HiOutlinePencil className="w-4 h-4 text-white" />
+                            ) : (
+                                <span className="text-white font-bold">+</span>
+                            )}
                         </div>
                         <div>
                             <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -147,9 +229,7 @@ export default function AddEventModal({
                         onClick={onClose}
                         className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
                     >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
+                        <HiXMark className="w-4 h-4" />
                     </button>
                 </div>
 
@@ -165,7 +245,7 @@ export default function AddEventModal({
                             value={form.title}
                             onChange={(e) => setForm({ ...form, title: e.target.value })}
                             placeholder="What needs to be done?"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm font-medium text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-300 dark:focus:border-indigo-600 transition-all"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm font-medium text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/60 focus:border-rose-300 dark:focus:border-rose-600 transition-all"
                         />
                     </div>
 
@@ -179,7 +259,7 @@ export default function AddEventModal({
                             onChange={(e) => setForm({ ...form, description: e.target.value })}
                             placeholder="Optional notes..."
                             rows={2}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-300 dark:focus:border-indigo-600 transition-all resize-none"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/60 focus:border-rose-300 dark:focus:border-rose-600 transition-all resize-none"
                         />
                     </div>
 
@@ -191,13 +271,73 @@ export default function AddEventModal({
                         <select
                             value={form.day_of_week}
                             onChange={(e) => setForm({ ...form, day_of_week: Number(e.target.value) })}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-300 dark:focus:border-indigo-600 transition-all"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500/60 focus:border-rose-300 dark:focus:border-rose-600 transition-all"
                         >
                             {DAYS.map((d, i) => (
                                 <option key={d} value={i}>{d}</option>
                             ))}
                         </select>
                     </div>
+
+                    {/* Recurrence (New events only) */}
+                    {!editEvent && (
+                        <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3 border border-slate-100 dark:border-slate-800">
+                            <div className="flex items-center justify-between">
+                                <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+                                    <HiOutlineArrowPath className="w-4 h-4 text-rose-500" />
+                                    Recall Weekly?
+                                </label>
+                                <label className="relative inline-flex items-center cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={isRecurring}
+                                        onChange={(e) => setIsRecurring(e.target.checked)}
+                                        className="sr-only peer"
+                                    />
+                                    <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-rose-300 dark:peer-focus:ring-rose-800 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-600 peer-checked:bg-rose-500"></div>
+                                </label>
+                            </div>
+
+                            {isRecurring && (
+                                <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 space-y-3">
+                                    <div className="flex items-center gap-4">
+                                        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="recurrenceType"
+                                                checked={recurrenceType === 'year'}
+                                                onChange={() => setRecurrenceType('year')}
+                                                className="text-rose-600 focus:ring-rose-500 accent-rose-600"
+                                            />
+                                            For 1 Year
+                                        </label>
+                                        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="recurrenceType"
+                                                checked={recurrenceType === 'date'}
+                                                onChange={() => setRecurrenceType('date')}
+                                                className="text-rose-600 focus:ring-rose-500 accent-rose-600"
+                                            />
+                                            Until Date
+                                        </label>
+                                    </div>
+
+                                    {recurrenceType === 'date' && (
+                                        <div className="animate-in fade-in slide-in-from-top-1 duration-200">
+                                            <input
+                                                type="date"
+                                                value={recurrenceEndDate}
+                                                min={weekStartDate}
+                                                onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Type */}
                     <div>
@@ -210,13 +350,15 @@ export default function AddEventModal({
                                     key={t.value}
                                     type="button"
                                     onClick={() => setForm({ ...form, type: t.value })}
-                                    className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-xl border text-center transition-all duration-150 ${form.type === t.value
-                                            ? 'border-indigo-400 dark:border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 shadow-sm shadow-indigo-200/50 dark:shadow-none scale-[1.03]'
-                                            : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                                    className={`flex flex-col items-center gap-2 py-2.5 px-1 rounded-xl border text-center transition-all duration-150 ${form.type === t.value
+                                        ? 'border-rose-400 dark:border-rose-500 bg-rose-50 dark:bg-rose-950/60 shadow-sm shadow-rose-200/50 dark:shadow-none scale-[1.03]'
+                                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                                         }`}
                                 >
-                                    <span className="text-lg leading-none">{t.icon}</span>
-                                    <span className={`text-[10px] font-semibold leading-none ${form.type === t.value ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400'
+                                    <span className={`flex items-center justify-center transition-colors ${form.type === t.value ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                                        {EVENT_TYPE_ICONS[t.value]}
+                                    </span>
+                                    <span className={`text-[10px] font-semibold leading-none ${form.type === t.value ? 'text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400'
                                         }`}>{t.label}</span>
                                 </button>
                             ))}
@@ -235,8 +377,8 @@ export default function AddEventModal({
                                     type="button"
                                     onClick={() => setForm({ ...form, priority: p.value })}
                                     className={`py-2 rounded-xl border text-xs font-bold transition-all duration-150 ${form.priority === p.value
-                                            ? p.color + ' scale-[1.03] shadow-sm'
-                                            : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600'
+                                        ? p.color + ' scale-[1.03] shadow-sm'
+                                        : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600'
                                         }`}
                                 >
                                     {p.label}
@@ -251,22 +393,20 @@ export default function AddEventModal({
                             <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Start</label>
                             <input type="time" value={form.start_time}
                                 onChange={(e) => setForm({ ...form, start_time: e.target.value })}
-                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 transition-all" />
+                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500/60 transition-all" />
                         </div>
                         <div>
                             <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">End</label>
                             <input type="time" value={form.end_time}
                                 onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 transition-all" />
+                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-500/60 transition-all" />
                         </div>
                     </div>
 
                     {/* Error */}
                     {error && (
                         <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/60">
-                            <svg className="w-4 h-4 text-red-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                            </svg>
+                            <HiOutlineExclamationTriangle className="w-4 h-4 text-red-500 shrink-0" />
                             <p className="text-xs font-medium text-red-600 dark:text-red-400">{error}</p>
                         </div>
                     )}
@@ -278,7 +418,7 @@ export default function AddEventModal({
                             Cancel
                         </button>
                         <button type="submit" disabled={loading}
-                            className="flex-1 py-2.5 rounded-xl bg-linear-to-br from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-60 text-sm font-bold text-white transition-all shadow-md shadow-indigo-500/20 hover:shadow-indigo-500/30 hover:scale-[1.01] active:scale-95">
+                            className="flex-1 py-2.5 rounded-xl bg-linear-to-br from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 disabled:opacity-60 text-sm font-bold text-white transition-all shadow-md shadow-rose-500/20 hover:shadow-rose-500/30 hover:scale-[1.01] active:scale-95">
                             {loading ? 'Saving…' : editEvent ? 'Update Event' : 'Add Event'}
                         </button>
                     </div>

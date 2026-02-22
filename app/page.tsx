@@ -6,6 +6,7 @@ import type { WeekEvent, NewEventPayload } from '@/types';
 import Header from './components/Header';
 import DayColumn from './components/DayColumn';
 import AddEventModal from './components/AddEventModal';
+import { HiOutlineCalendarDays, HiOutlineCheckCircle, HiOutlineClock, HiOutlineInformationCircle } from 'react-icons/hi2';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -67,6 +68,7 @@ export default function WeeklyPlannerPage() {
   }, [weekStartISO]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchEvents();
   }, [fetchEvents]);
 
@@ -95,8 +97,8 @@ export default function WeeklyPlannerPage() {
   }
 
   // ── CRUD ───────────────────────────────────────────────────────────────────
-  async function handleSave(payload: NewEventPayload) {
-    if (editingEvent) {
+  async function handleSave(payload: NewEventPayload | NewEventPayload[]) {
+    if (editingEvent && !Array.isArray(payload)) {
       const { data, error } = await supabase
         .from('events')
         .update(payload)
@@ -108,13 +110,19 @@ export default function WeeklyPlannerPage() {
         prev.map((e) => (e.id === editingEvent.id ? (data as WeekEvent) : e))
       );
     } else {
+      const payloads = Array.isArray(payload) ? payload : [payload];
       const { data, error } = await supabase
         .from('events')
-        .insert(payload)
-        .select()
-        .single();
+        .insert(payloads)
+        .select();
       if (error) throw error;
-      setEvents((prev) => [...prev, data as WeekEvent]);
+
+      if (data) {
+        const newEventsHead = (data as WeekEvent[]).filter(
+          (e) => e.week_start_date === weekStartISO
+        );
+        setEvents((prev) => [...prev, ...newEventsHead]);
+      }
     }
   }
 
@@ -159,11 +167,9 @@ export default function WeeklyPlannerPage() {
         {/* ── Stats row ────────────────────────────────────────────────── */}
         <div className="mb-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
           {/* Total */}
-          <div className="col-span-1 flex items-center gap-3 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
+          <div className="hover:scale-105 transition-transform col-span-1 flex items-center gap-3 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
             <div className="w-9 h-9 shrink-0 rounded-xl bg-linear-to-br from-slate-100 to-slate-200 dark:from-slate-700 dark:to-slate-800 flex items-center justify-center">
-              <svg className="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
+              <HiOutlineCalendarDays className="w-4 h-4 text-slate-500 dark:text-slate-400" />
             </div>
             <div>
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Total</p>
@@ -172,11 +178,9 @@ export default function WeeklyPlannerPage() {
           </div>
 
           {/* Completed */}
-          <div className="col-span-1 flex items-center gap-3 p-4 rounded-2xl border border-emerald-100 dark:border-emerald-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
+          <div className="hover:scale-105 transition-transform col-span-1 flex items-center gap-3 p-4 rounded-2xl border border-emerald-100 dark:border-emerald-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
             <div className="w-9 h-9 shrink-0 rounded-xl bg-linear-to-br from-emerald-50 to-emerald-100 dark:from-emerald-900/40 dark:to-emerald-800/30 flex items-center justify-center">
-              <svg className="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
+              <HiOutlineCheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             </div>
             <div>
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Done</p>
@@ -185,11 +189,9 @@ export default function WeeklyPlannerPage() {
           </div>
 
           {/* Remaining */}
-          <div className="col-span-1 flex items-center gap-3 p-4 rounded-2xl border border-amber-100 dark:border-amber-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
+          <div className="hover:scale-105 transition-transform col-span-1 flex items-center gap-3 p-4 rounded-2xl border border-amber-100 dark:border-amber-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
             <div className="w-9 h-9 shrink-0 rounded-xl bg-linear-to-br from-amber-50 to-amber-100 dark:from-amber-900/40 dark:to-amber-800/30 flex items-center justify-center">
-              <svg className="w-4 h-4 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
+              <HiOutlineClock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             </div>
             <div>
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Left</p>
@@ -198,14 +200,14 @@ export default function WeeklyPlannerPage() {
           </div>
 
           {/* Progress */}
-          <div className="col-span-1 sm:col-span-1 flex flex-col justify-center gap-2 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
+          <div className="hover:scale-105 transition-transform col-span-1 sm:col-span-1 flex flex-col justify-center gap-2 p-4 rounded-2xl border border-rose-100 dark:border-rose-900/50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm">
             <div className="flex items-center justify-between">
               <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Progress</p>
-              <span className="text-sm font-extrabold bg-linear-to-r from-violet-600 to-indigo-600 bg-clip-text text-transparent">{progress}%</span>
+              <span className="text-sm font-extrabold bg-linear-to-r from-rose-600 to-pink-600 bg-clip-text text-transparent">{progress}%</span>
             </div>
             <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div
-                className="h-full rounded-full bg-linear-to-r from-violet-500 via-indigo-500 to-indigo-400 transition-all duration-700"
+                className="h-full rounded-full bg-linear-to-r from-rose-500 via-pink-500 to-orange-400 transition-all duration-700"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -257,9 +259,7 @@ export default function WeeklyPlannerPage() {
 
         {/* Footer note */}
         <div className="mt-10 flex items-center justify-center gap-2 text-[11px] text-slate-300 dark:text-slate-700">
-          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
+          <HiOutlineInformationCircle className="w-3 h-3" />
           <span>Click checkbox to complete &middot; Tap pencil to edit &middot; Tap trash to delete</span>
         </div>
       </main>
